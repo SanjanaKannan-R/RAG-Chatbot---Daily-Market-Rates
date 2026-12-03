@@ -1,0 +1,571 @@
+{
+  "name": "Currency and Valuable Metal Rates - RAG Chatbot (Ollama)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Step 1: Daily Market Ingestion, Email & Vector Indexing\n1. Trigger manually (**Execute workflow**) or automatically via **Daily Market Schedule** (9:30 AM daily once activated).\n2. Fetches IBJA bullion rates (`api.dharun.dev`) and USD exchange rates (`exchangerate-api.com`), merges them, and sends the original Gmail report.\n3. **Prepare RAG Documents** splits the report into 5 clean semantic chunks (Gold, Silver & Platinum, Currencies, Market Rules, Full Summary) and indexes them into **Simple Vector Store (Insert)** (`memoryKey: india_market_rates`) using **Embeddings Ollama** (`nomic-embed-text`).\n\n> **Important:** Simple Vector Store is in-memory. Run Step 1 at least once after starting/restarting n8n before chatting in Step 2.",
+        "height": 960,
+        "width": 1720,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        -224
+      ],
+      "id": "d1e2f3a4-1111-4111-8111-000000000001",
+      "name": "Sticky Note - Ingestion Pipeline"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "a2cba775-1b0b-4b82-a28c-8dad6e66d711",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        208
+      ],
+      "id": "d1e2f3a4-2222-4222-8222-000000000002",
+      "name": "Daily Market Schedule"
+    },
+    {
+      "parameters": {
+        "url": "https://api.dharun.dev/v1/bullion",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        272,
+        -16
+      ],
+      "id": "be887cd0-999d-4a44-b9da-649cbd30846b",
+      "name": "HTTP Request1"
+    },
+    {
+      "parameters": {
+        "url": "https://v6.exchangerate-api.com/v6/6b644783ccd60619120ce97f/latest/USD",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        272,
+        192
+      ],
+      "id": "23a38644-73c2-4acf-bc38-4d33eddc8921",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineAll",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        528,
+        80
+      ],
+      "id": "a1fb0983-7f85-4b28-ad36-334160ed1ff6",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst rates = data?.data?.rates;\nconst inr = data?.conversion_rates?.INR;\n\nif (!Array.isArray(rates) || !inr) {\n  throw new Error(\"Bullion rates or INR conversion rate missing from API response.\");\n}\n\nconst getRate = (metal, purity) =>\n  rates.find(r => r.metal === metal && r.purity === purity);\n\nconst gold24 = getRate(\"gold\", \"999\");\nconst gold22 = getRate(\"gold\", \"916\");\nconst gold18 = getRate(\"gold\", \"750\");\nconst silver = getRate(\"silver\", \"999\");\nconst platinum = getRate(\"platinum\", \"999\");\n\nif (!inr || !gold24 || !gold22 || !gold18 || !silver || !platinum) {\n  throw new Error(\"Required market rates are missing.\");\n}\n\nconst money = n => Number(n).toLocaleString(\"en-IN\");\n\nconst movement = n => {\n  const value = Number(n);\n  if (value < 0) return `Down by Rs. ${money(Math.abs(value))}`;\n  if (value > 0) return `Up by Rs. ${money(value)}`;\n  return \"No change\";\n};\n\nconst message = `\n==================================================\n             DAILY INDIA MARKET REPORT\n==================================================\n\nREPORT DATE: ${data.data.date}\nBULLION SESSION: ${gold24.session}\n\n--------------------------------------------------\n1. CURRENCY EXCHANGE RATE\n--------------------------------------------------\n\n1 US Dollar (USD) = Rs. ${Number(inr).toFixed(4)} Indian Rupees (INR)\n\n--------------------------------------------------\n2. GOLD PRICES\n--------------------------------------------------\n\n24 Karat Gold (999 purity)\nPrice: Rs. ${money(gold24.rupees)} per 10 grams\nChange: ${movement(gold24.change)}\n\n22 Karat Gold (916 purity)\nPrice: Rs. ${money(gold22.rupees)} per 10 grams\nChange: ${movement(gold22.change)}\n\n18 Karat Gold (750 purity)\nPrice: Rs. ${money(gold18.rupees)} per 10 grams\nChange: ${movement(gold18.change)}\n\n--------------------------------------------------\n3. SILVER PRICE\n--------------------------------------------------\n\n999 Purity Silver\nPrice: Rs. ${money(silver.rupees)} per kilogram\nChange: ${movement(silver.change)}\n\n--------------------------------------------------\n4. PLATINUM PRICE\n--------------------------------------------------\n\n999 Purity Platinum\nPrice: Rs. ${money(platinum.rupees)} per 10 grams\nChange: ${movement(platinum.change)}\n\n--------------------------------------------------\nMARKET INFORMATION\n--------------------------------------------------\n\n- Bullion rates are IBJA benchmark rates.\n- Price changes are compared with the previous\n  available rate date: ${gold24.previousDate}.\n- Rates exclude 3% GST and making charges.\n- Actual jewellery prices may vary by jeweller.\n\nSOURCES\nIndia Bullion and Jewellers Association (IBJA)\nExchangeRate-API\n\n==================================================\n           END OF DAILY MARKET REPORT\n==================================================\n`;\n\nreturn [{\n  json: {\n    subject: `Daily India Market Report - ${data.data.date}`,\n    message,\n    marketData: {\n      reportDate: data.data.date,\n      session: gold24.session,\n      previousDate: gold24.previousDate,\n      timeLastUpdateUtc: data.time_last_update_utc ?? null,\n      inrRate: Number(inr),\n      conversionRates: data.conversion_rates,\n      rates,\n      ingestedAt: new Date().toISOString()\n    }\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        768,
+        80
+      ],
+      "id": "bc1fc543-4d5b-4d28-bb9e-d28c458531fb",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "sendTo": "srirenugadevikannan@gmail.com",
+        "subject": "Daily India Market Rates – Currency & Precious Metals",
+        "emailType": "text",
+        "message": "={{ $json.message }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1040,
+        -32
+      ],
+      "id": "c1916f0b-a7bd-45e3-b192-f925eb3fe2af",
+      "name": "Send a message",
+      "webhookId": "b39c22cf-3baa-43a6-9777-c0d932cf3e20",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "Ai50kyKsCYhl2jvc",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst md = input.marketData;\n\nif (!md || !Array.isArray(md.rates)) {\n  throw new Error(\"Structured marketData is missing for RAG preparation.\");\n}\n\nconst getRate = (metal, purity) =>\n  md.rates.find(r => r.metal === metal && r.purity === purity);\n\nconst gold24 = getRate(\"gold\", \"999\");\nconst gold22 = getRate(\"gold\", \"916\");\nconst gold18 = getRate(\"gold\", \"750\");\nconst silver = getRate(\"silver\", \"999\");\nconst platinum = getRate(\"platinum\", \"999\");\n\nconst money = (n, decimals = 2) => {\n  const num = Number(n);\n  if (!Number.isFinite(num)) return \"N/A\";\n  return num.toLocaleString(\"en-IN\", {\n    minimumFractionDigits: Number.isInteger(num) ? 0 : decimals,\n    maximumFractionDigits: decimals\n  });\n};\n\nconst movement = n => {\n  const value = Number(n);\n  if (!Number.isFinite(value)) return \"N/A\";\n  if (value < 0) return `Down by Rs. ${money(Math.abs(value))}`;\n  if (value > 0) return `Up by Rs. ${money(value)}`;\n  return \"No change\";\n};\n\nconst formatGoldLine = (label, rate) => [\n  `${label}:`,\n  `- Price per 10 grams (IBJA benchmark): Rs. ${money(rate.rupees)}`,\n  `- Price per 1 gram: Rs. ${money(Number(rate.rupees) / 10)}`,\n  `- Price per 8 grams (1 sovereign / pavan): Rs. ${money(Number(rate.rupees) * 0.8)}`,\n  `- Daily Change (vs ${rate.previousDate}): ${movement(rate.change)}`\n].join(\"\\n\");\n\nconst majorCurrencies = [\"EUR\", \"GBP\", \"AED\", \"SAR\", \"SGD\", \"AUD\", \"CAD\", \"JPY\", \"CHF\", \"QAR\", \"KWD\", \"MYR\"];\nconst crossRateLines = majorCurrencies\n  .filter(code => Number.isFinite(Number(md.conversionRates?.[code])) && Number(md.conversionRates[code]) > 0)\n  .map(code => {\n    const perUsd = Number(md.conversionRates[code]);\n    const inInr = md.inrRate / perUsd;\n    return `- 1 ${code} = Rs. ${inInr.toFixed(4)} INR (1 USD = ${perUsd.toFixed(4)} ${code})`;\n  });\n\nconst knownKeys = new Set([\"gold:999\", \"gold:916\", \"gold:750\", \"silver:999\", \"platinum:999\"]);\nconst extraRates = md.rates.filter(r => !knownKeys.has(`${r.metal}:${r.purity}`));\nconst extraLines = extraRates.map(r =>\n  `- ${r.metal} (${r.purity} purity): Rs. ${money(r.rupees)}, Change: ${movement(r.change)}`\n);\n\nconst header = `Report Date: ${md.reportDate} | Bullion Session: ${md.session} | Previous Comparison Date: ${md.previousDate}`;\n\nconst docs = [\n  {\n    category: \"gold_rates\",\n    source: \"India Bullion and Jewellers Association (IBJA)\",\n    ragText: [\n      `INDIA GOLD PRICES REPORT (${md.reportDate})`,\n      header,\n      \"\",\n      formatGoldLine(\"24 Karat Gold (999 purity)\", gold24),\n      \"\",\n      formatGoldLine(\"22 Karat Gold (916 purity)\", gold22),\n      \"\",\n      formatGoldLine(\"18 Karat Gold (750 purity)\", gold18),\n      \"\",\n      \"Note: IBJA benchmark gold rates exclude 3% GST and jeweller making charges.\"\n    ].join(\"\\n\")\n  },\n  {\n    category: \"silver_and_platinum_rates\",\n    source: \"India Bullion and Jewellers Association (IBJA)\",\n    ragText: [\n      `INDIA SILVER AND PLATINUM PRICES REPORT (${md.reportDate})`,\n      header,\n      \"\",\n      \"999 Purity Silver:\",\n      `- Price per 1 kilogram (IBJA benchmark): Rs. ${money(silver.rupees)}`,\n      `- Price per 10 grams: Rs. ${money(Number(silver.rupees) / 100)}`,\n      `- Price per 1 gram: Rs. ${money(Number(silver.rupees) / 1000)}`,\n      `- Daily Change (vs ${silver.previousDate}): ${movement(silver.change)}`,\n      \"\",\n      \"999 Purity Platinum:\",\n      `- Price per 10 grams (IBJA benchmark): Rs. ${money(platinum.rupees)}`,\n      `- Price per 1 gram: Rs. ${money(Number(platinum.rupees) / 10)}`,\n      `- Daily Change (vs ${platinum.previousDate}): ${movement(platinum.change)}`,\n      ...(extraLines.length ? [\"\", \"Other Precious Metals:\", ...extraLines] : []),\n      \"\",\n      \"Note: IBJA benchmark silver and platinum rates exclude 3% GST and making charges.\"\n    ].join(\"\\n\")\n  },\n  {\n    category: \"currency_exchange_rates\",\n    source: \"ExchangeRate-API\",\n    ragText: [\n      `CURRENCY EXCHANGE RATES FOR INDIA (${md.reportDate})`,\n      `Report Date: ${md.reportDate}`,\n      `ExchangeRate-API Last Update (UTC): ${md.timeLastUpdateUtc ?? \"N/A\"}`,\n      \"\",\n      `Primary Rate: 1 US Dollar (USD) = Rs. ${md.inrRate.toFixed(4)} Indian Rupees (INR)`,\n      `Inverse Rate: 1 Indian Rupee (INR) = ${(1 / md.inrRate).toFixed(6)} US Dollars (USD)`,\n      ...(crossRateLines.length ? [\"\", \"Major Currencies Converted to INR & USD:\", ...crossRateLines] : [])\n    ].join(\"\\n\")\n  },\n  {\n    category: \"market_rules_and_sources\",\n    source: \"IBJA & ExchangeRate-API\",\n    ragText: [\n      `DAILY INDIA MARKET REPORT NOTES & SOURCES (${md.reportDate})`,\n      header,\n      \"- Bullion rates for Gold (24K/999, 22K/916, 18K/750), Silver (999), and Platinum (999) are India Bullion and Jewellers Association (IBJA) benchmark rates.\",\n      `- Price changes are calculated against the previous available IBJA rate date: ${md.previousDate}.`,\n      \"- Quoted bullion prices exclude 3% GST (Goods and Services Tax) and jeweller making charges.\",\n      \"- Actual retail jewellery prices vary by jeweller, city, and making charges.\",\n      \"- Bullion Source: India Bullion and Jewellers Association (IBJA) via api.dharun.dev/v1/bullion.\",\n      \"- Currency Exchange Source: ExchangeRate-API (USD base).\"\n    ].join(\"\\n\")\n  },\n  {\n    category: \"daily_market_summary\",\n    source: \"IBJA & ExchangeRate-API\",\n    ragText: [\n      `FULL DAILY INDIA MARKET REPORT SUMMARY (${md.reportDate})`,\n      header,\n      `1 USD = Rs. ${md.inrRate.toFixed(4)} INR`,\n      `24K Gold (999): Rs. ${money(gold24.rupees)} per 10g (${movement(gold24.change)})`,\n      `22K Gold (916): Rs. ${money(gold22.rupees)} per 10g (${movement(gold22.change)})`,\n      `18K Gold (750): Rs. ${money(gold18.rupees)} per 10g (${movement(gold18.change)})`,\n      `Silver (999): Rs. ${money(silver.rupees)} per 1kg (${movement(silver.change)})`,\n      `Platinum (999): Rs. ${money(platinum.rupees)} per 10g (${movement(platinum.change)})`,\n      \"Rates exclude 3% GST and making charges.\"\n    ].join(\"\\n\")\n  }\n];\n\nreturn docs.map((doc, idx) => ({\n  json: {\n    docId: `${md.reportDate}_${doc.category}_${idx + 1}`,\n    category: doc.category,\n    reportDate: String(md.reportDate),\n    session: String(md.session),\n    previousDate: String(md.previousDate),\n    source: doc.source,\n    ingestedAt: md.ingestedAt,\n    ragText: doc.ragText\n  }\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        208
+      ],
+      "id": "d1e2f3a4-3333-4333-8333-000000000003",
+      "name": "Prepare RAG Documents"
+    },
+    {
+      "parameters": {
+        "mode": "insert",
+        "memoryKey": {
+          "__rl": true,
+          "mode": "list",
+          "value": "india_market_rates"
+        },
+        "clearStore": false
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreInMemory",
+      "typeVersion": 1.3,
+      "position": [
+        1312,
+        208
+      ],
+      "id": "d1e2f3a4-4444-4444-8444-000000000004",
+      "name": "Simple Vector Store (Insert)"
+    },
+    {
+      "parameters": {
+        "model": "nomic-embed-text"
+      },
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOllama",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        448
+      ],
+      "id": "d1e2f3a4-5555-4555-8555-000000000005",
+      "name": "Embeddings Ollama (Index)",
+      "credentials": {
+        "ollamaApi": {
+          "id": "ollama-local-cred",
+          "name": "Ollama account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "dataType": "json",
+        "jsonMode": "expressionData",
+        "jsonData": "={{ $json.ragText }}",
+        "textSplittingMode": "custom",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "report_date",
+                "value": "={{ $json.reportDate }}"
+              },
+              {
+                "name": "category",
+                "value": "={{ $json.category }}"
+              },
+              {
+                "name": "session",
+                "value": "={{ $json.session }}"
+              },
+              {
+                "name": "previous_date",
+                "value": "={{ $json.previousDate }}"
+              },
+              {
+                "name": "source",
+                "value": "={{ $json.source }}"
+              },
+              {
+                "name": "ingested_at",
+                "value": "={{ $json.ingestedAt }}"
+              }
+            ]
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        1424,
+        448
+      ],
+      "id": "d1e2f3a4-6666-4666-8666-000000000006",
+      "name": "Default Data Loader"
+    },
+    {
+      "parameters": {
+        "chunkSize": 1200,
+        "chunkOverlap": 150,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        1424,
+        624
+      ],
+      "id": "d1e2f3a4-7777-4777-8777-000000000007",
+      "name": "Recursive Character Text Splitter"
+    },
+    {
+      "parameters": {
+        "content": "## Step 2: Local Ollama RAG Chatbot\n1. Ensure Ollama is running (`http://localhost:11434`) with a **tool-capable chat model** (`ollama pull llama3.1` or `qwen2.5:7b`) and embedding model (`ollama pull nomic-embed-text`).\n2. Select your **Ollama account** credential in **Ollama Chat Model** and both **Embeddings Ollama** nodes.\n3. Run **Step 1** first so `india_market_rates` is populated in memory, then click **Open Chat** on **When chat message received**!",
+        "height": 780,
+        "width": 1020,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        800
+      ],
+      "id": "d1e2f3a4-8888-4888-8888-000000000008",
+      "name": "Sticky Note - RAG Chatbot"
+    },
+    {
+      "parameters": {
+        "public": false,
+        "mode": "hostedChat",
+        "authentication": "none",
+        "initialMessages": "Hello! Ask me about India gold (24K, 22K, 18K), silver, platinum rates, daily price movements, or USD/INR currency exchange rates.",
+        "options": {
+          "title": "India Market Rates Assistant",
+          "subtitle": "Local RAG Chatbot powered by Ollama"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        960
+      ],
+      "id": "d1e2f3a4-9999-4999-8999-000000000009",
+      "name": "When chat message received",
+      "webhookId": "a7b8c9d0-1234-4567-89ab-cdef01234567"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "You are the Daily India Market Rates Assistant. You help users answer questions about Indian bullion prices (24K, 22K, and 18K Gold, Silver, Platinum) and USD/INR & major currency exchange rates.\n\nRules:\n1. Always query the `India_Market_Rates_KB` vector store tool before answering any question about prices, rates, changes, dates, currencies, GST, or IBJA rules.\n2. Base every number strictly on the retrieved tool results. Include the report date, bullion session, purity, unit (e.g. per 10 grams, per 1 kilogram, per 1 gram), and daily change with comparison date when available.\n3. Remind users when quoting jewellery/bullion rates that IBJA benchmark prices exclude 3% GST and making charges.\n4. If the vector store returns no matching documents or appears empty, tell the user clearly that no market report is currently loaded in memory and ask them to click 'Execute workflow' in Step 1 to ingest today's rates. Never guess or fabricate numbers."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        320,
+        960
+      ],
+      "id": "d1e2f3a4-aaaa-4aaa-8aaa-000000000010",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": "llama3.1",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        112,
+        1216
+      ],
+      "id": "d1e2f3a4-bbbb-4bbb-8bbb-000000000011",
+      "name": "Ollama Chat Model",
+      "credentials": {
+        "ollamaApi": {
+          "id": "ollama-local-cred",
+          "name": "Ollama account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('When chat message received').item.json.sessionId || 'default-session' }}",
+        "contextWindowLength": 10
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        352,
+        1216
+      ],
+      "id": "d1e2f3a4-cccc-4ccc-8ccc-000000000012",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "toolDescription": "Search the indexed Daily India Market Reports for 24K/22K/18K gold prices, silver prices, platinum prices, daily price movements, USD/INR and currency exchange rates, and IBJA/GST rules.",
+        "memoryKey": {
+          "__rl": true,
+          "mode": "list",
+          "value": "india_market_rates"
+        },
+        "topK": 6
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreInMemory",
+      "typeVersion": 1.3,
+      "position": [
+        608,
+        1216
+      ],
+      "id": "d1e2f3a4-dddd-4ddd-8ddd-000000000013",
+      "name": "India_Market_Rates_KB"
+    },
+    {
+      "parameters": {
+        "model": "nomic-embed-text"
+      },
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOllama",
+      "typeVersion": 1,
+      "position": [
+        608,
+        1424
+      ],
+      "id": "d1e2f3a4-eeee-4eee-8eee-000000000014",
+      "name": "Embeddings Ollama (Query)",
+      "credentials": {
+        "ollamaApi": {
+          "id": "ollama-local-cred",
+          "name": "Ollama account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Market Schedule": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Prepare RAG Documents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare RAG Documents": {
+      "main": [
+        [
+          {
+            "node": "Simple Vector Store (Insert)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Ollama (Index)": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Simple Vector Store (Insert)",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Default Data Loader": {
+      "ai_document": [
+        [
+          {
+            "node": "Simple Vector Store (Insert)",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recursive Character Text Splitter": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Default Data Loader",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "India_Market_Rates_KB": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Ollama (Query)": {
+      "ai_embedding": [
+        [
+          {
+            "node": "India_Market_Rates_KB",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "9f8e7d6c-5b4a-4321-9876-543210abcdef",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a1536bdf030a2542850bb24914a89c7d3847e2c8cb9a2bd1e1839f6aeab43805"
+  },
+  "nodeGroups": [],
+  "tags": []
+}

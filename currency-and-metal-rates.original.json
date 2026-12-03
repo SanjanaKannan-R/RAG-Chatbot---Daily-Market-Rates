@@ -1,0 +1,172 @@
+{
+  "name": "Currency and Valuable metal rates updation",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "a2cba775-1b0b-4b82-a28c-8dad6e66d711",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "url": "https://api.dharun.dev/v1/bullion",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        464,
+        -16
+      ],
+      "id": "be887cd0-999d-4a44-b9da-649cbd30846b",
+      "name": "HTTP Request1"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineAll",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        736,
+        32
+      ],
+      "id": "a1fb0983-7f85-4b28-ad36-334160ed1ff6",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "url": "https://v6.exchangerate-api.com/v6/6b644783ccd60619120ce97f/latest/USD",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        464,
+        112
+      ],
+      "id": "23a38644-73c2-4acf-bc38-4d33eddc8921",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "sendTo": "srirenugadevikannan@gmail.com",
+        "subject": "Daily India Market Rates – Currency & Precious Metals",
+        "emailType": "text",
+        "message": "={{ $json.message }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1184,
+        32
+      ],
+      "id": "c1916f0b-a7bd-45e3-b192-f925eb3fe2af",
+      "name": "Send a message",
+      "webhookId": "b39c22cf-3baa-43a6-9777-c0d932cf3e20",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "Ai50kyKsCYhl2jvc",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst data = $input.first().json;\nconst rates = data.data.rates;\nconst inr = data.conversion_rates.INR;\n\nconst getRate = (metal, purity) =>\n  rates.find(r => r.metal === metal && r.purity === purity);\n\nconst gold24 = getRate(\"gold\", \"999\");\nconst gold22 = getRate(\"gold\", \"916\");\nconst gold18 = getRate(\"gold\", \"750\");\nconst silver = getRate(\"silver\", \"999\");\nconst platinum = getRate(\"platinum\", \"999\");\n\nif (!inr || !gold24 || !gold22 || !gold18 || !silver || !platinum) {\n  throw new Error(\"Required market rates are missing.\");\n}\n\nconst money = n => Number(n).toLocaleString(\"en-IN\");\n\nconst movement = n => {\n  const value = Number(n);\n  if (value < 0) return `Down by Rs. ${money(Math.abs(value))}`;\n  if (value > 0) return `Up by Rs. ${money(value)}`;\n  return \"No change\";\n};\n\nconst message = `\n==================================================\n             DAILY INDIA MARKET REPORT\n==================================================\n\nREPORT DATE: ${data.data.date}\nBULLION SESSION: ${gold24.session}\n\n--------------------------------------------------\n1. CURRENCY EXCHANGE RATE\n--------------------------------------------------\n\n1 US Dollar (USD) = Rs. ${Number(inr).toFixed(4)} Indian Rupees (INR)\n\n--------------------------------------------------\n2. GOLD PRICES\n--------------------------------------------------\n\n24 Karat Gold (999 purity)\nPrice: Rs. ${money(gold24.rupees)} per 10 grams\nChange: ${movement(gold24.change)}\n\n22 Karat Gold (916 purity)\nPrice: Rs. ${money(gold22.rupees)} per 10 grams\nChange: ${movement(gold22.change)}\n\n18 Karat Gold (750 purity)\nPrice: Rs. ${money(gold18.rupees)} per 10 grams\nChange: ${movement(gold18.change)}\n\n--------------------------------------------------\n3. SILVER PRICE\n--------------------------------------------------\n\n999 Purity Silver\nPrice: Rs. ${money(silver.rupees)} per kilogram\nChange: ${movement(silver.change)}\n\n--------------------------------------------------\n4. PLATINUM PRICE\n--------------------------------------------------\n\n999 Purity Platinum\nPrice: Rs. ${money(platinum.rupees)} per 10 grams\nChange: ${movement(platinum.change)}\n\n--------------------------------------------------\nMARKET INFORMATION\n--------------------------------------------------\n\n- Bullion rates are IBJA benchmark rates.\n- Price changes are compared with the previous\n  available rate date: ${gold24.previousDate}.\n- Rates exclude 3% GST and making charges.\n- Actual jewellery prices may vary by jeweller.\n\nSOURCES\nIndia Bullion and Jewellers Association (IBJA)\nExchangeRate-API\n\n==================================================\n           END OF DAILY MARKET REPORT\n==================================================\n`;\n\nreturn [{\n  json: {\n    subject: `Daily India Market Report - ${data.data.date}`,\n    message\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        32
+      ],
+      "id": "bc1fc543-4d5b-4d28-bb9e-d28c458531fb",
+      "name": "Code in JavaScript"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "6457320f-aafc-4022-831a-c3c2163af729",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a1536bdf030a2542850bb24914a89c7d3847e2c8cb9a2bd1e1839f6aeab43805"
+  },
+  "nodeGroups": [],
+  "id": "8oVM3U4uJPPGw9uy",
+  "tags": []
+}
